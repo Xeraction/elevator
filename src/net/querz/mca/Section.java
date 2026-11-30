@@ -32,7 +32,9 @@ public class Section implements Comparable<Section> {
 
 		height = sectionRoot.getNumber("Y").byteValue();
 
-		ListTag<?> rawPalette = sectionRoot.getListTag("Palette");
+		if (!sectionRoot.containsKey("block_states"))
+			return;
+		ListTag<?> rawPalette = sectionRoot.getCompoundTag("block_states").getListTag("palette");
 		if (rawPalette == null) {
 			return;
 		}
@@ -42,7 +44,9 @@ public class Section implements Comparable<Section> {
 			putValueIndexedPalette(data, i);
 		}
 
-		ByteArrayTag blockLight = sectionRoot.getByteArrayTag("BlockLight");
+		this.blockStates = sectionRoot.getCompoundTag("block_states").getLongArray("data");
+
+		/*ByteArrayTag blockLight = sectionRoot.getByteArrayTag("BlockLight");
 		LongArrayTag blockStates = sectionRoot.getLongArrayTag("BlockStates");
 		ByteArrayTag skyLight = sectionRoot.getByteArrayTag("SkyLight");
 
@@ -54,7 +58,7 @@ public class Section implements Comparable<Section> {
 		}
 		if ((loadFlags & SKY_LIGHT) != 0) {
 			this.skyLight = skyLight != null ? skyLight.getValue() : null;
-		}
+		}*/
 	}
 
 	Section() {}

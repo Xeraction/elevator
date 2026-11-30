@@ -3,6 +3,7 @@ package xeraction.elevator;
 import net.querz.mca.Chunk;
 import net.querz.mca.MCAFile;
 import net.querz.mca.MCAUtil;
+import net.querz.mca.Section;
 import net.querz.nbt.tag.CompoundTag;
 import xeraction.elevator.command.*;
 import xeraction.elevator.command.legacy.*;
@@ -37,6 +38,7 @@ public class Elevator {
             System.out.println("-world / -w : Elevates an entire world");
             System.out.println("-file / -f : Elevates a file with commands (one command per line, FUNCTION MACROS ARE NOT SUPPORTED)");
             System.out.println("-single / -s : Elevates a single command (remember to escape quotes)");
+            System.out.println("-find / -i : Finds all instances of a specific block and saves their coordinates (example: elevator.jar -i \"stone_slab[half=top]\" \"filetosaveto.txt\" \"../pathtoworld\"");
             System.out.println(" ");
             System.out.println("#these are optional#");
             System.out.println("-debug / -d : Prints out additional details and doesn't save in world and file mode");
@@ -61,6 +63,7 @@ public class Elevator {
                 case "-world", "-w" -> mode = Mode.World;
                 case "-file", "-f" -> mode = Mode.File;
                 case "-single", "-s" -> mode = Mode.Single;
+                case "-find", "-i" -> mode = Mode.Find;
                 case "-debug", "-d" -> {
                     debug = true;
                     save = false;
@@ -89,6 +92,31 @@ public class Elevator {
             return;
         }
 
+        String blockId = "";
+        List<String> states = null;
+        StringBuilder findBuilder = null;
+        String findPath = null;
+        if (mode == Mode.Find) {
+            String block = args[valueBegin];
+            findPath = args[valueBegin + 1];
+            valueBegin += 2;
+            findBuilder = new StringBuilder();
+            findBuilder.append("Search results for query \"").append(block).append("\":\n");
+
+            blockId = block.contains("[") ? block.substring(0, block.indexOf('[')) : block;
+            if (!blockId.startsWith("minecraft:"))
+                blockId = "minecraft:" + blockId;
+
+            if (!blockId.equals(block)) {
+                StringIterator it = new StringIterator(block.substring(block.indexOf('[') + 1));
+                states = new ArrayList<>();
+                while (it.hasMore()) {
+                    states.add(it.readUntil(StringIterator::isTerminator));
+                    it.nextSkip();
+                }
+            }
+        }
+
         String path = "";
         for (int i = valueBegin; i < args.length; i++) {
             path += args[i] + " ";
@@ -99,7 +127,7 @@ public class Elevator {
             debugBuilder = new StringBuilder();
 
         switch (mode) {
-            case World -> {
+            case World, Find -> {
                 File file = new File(path + "/dimensions");
                 if (!file.exists()) {
                     debugLine("Could not find world folder " + path);
@@ -120,6 +148,9 @@ public class Elevator {
                             continue;
                         }
 
+                        if (mode == Mode.Find)
+                            findBuilder.append("\nNamespace \"").append(nsn).append("\"\n");
+
                         for (File dimension : dimensions) {
                             String dn = nsn + ":" + dimension.getName();
                             if (excludedDimensions.contains(dn))
@@ -131,33 +162,106 @@ public class Elevator {
                                 debugLine("No region files found in dimension \"" + dn + "\"");
                                 continue;
                             }
+
+                            if (mode == Mode.Find)
+                                findBuilder.append("\nDimension \"").append(dn).append("\"\n\n");
+
                             debugLine("");
-                            debugLine("Upgrading \"" + dn + "\"...");
+                            if (mode == Mode.World)
+                                debugLine("Upgrading \"" + dn + "\"...");
+                            else
+                                debugLine("Searching \"" + dn + "\"...");
 
                             int count = 1;
                             for (File f : mcaFiles) {
                                 debugLine(f.getName() + " (" + count++ + "/" + mcaFiles.length + ")");
                                 MCAFile mca = MCAUtil.read(f);
                                 for (Chunk chunk : mca) {
-                                    if (chunk == null || chunk.getTileEntities() == null)
-                                        continue;
-                                    for (CompoundTag tag : chunk.getTileEntities()) {
-                                        if (!tag.containsKey("id") || (!tag.getString("id").equals("minecraft:command_block") && !tag.getString("id").equals("Control")))
+                                    if (mode == Mode.World) {
+
+                                        if (chunk == null || chunk.getTileEntities() == null)
                                             continue;
-                                        if (!tag.containsKey("Command") || tag.getString("Command").isEmpty())
+                                        for (CompoundTag tag : chunk.getTileEntities()) {
+                                            if (!tag.containsKey("id") || (!tag.getString("id").equals("minecraft:command_block") && !tag.getString("id").equals("Control")))
+                                                continue;
+                                            if (!tag.containsKey("Command") || tag.getString("Command").isEmpty())
+                                                continue;
+                                            currentX = tag.getInt("x");
+                                            currentY = tag.getInt("y");
+                                            currentZ = tag.getInt("z");
+                                            String command = tag.getString("Command");
+                                            Command cmd = parseCommand(command);
+                                            if (save && cmd != null)
+                                                tag.putString("Command", cmd.build());
+                                        }
+
+                                    } else {
+
+                                        if (chunk == null)
                                             continue;
-                                        currentX = tag.getInt("x");
-                                        currentY = tag.getInt("y");
-                                        currentZ = tag.getInt("z");
-                                        String command = tag.getString("Command");
-                                        Command cmd = parseCommand(command);
-                                        if (save && cmd != null)
-                                            tag.putString("Command", cmd.build());
+                                        for (Section section : chunk) {
+                                            if (section.getPalette() == null)
+                                                continue;
+                                            List<Integer> foundBlocks = new ArrayList<>();
+
+                                            findBlock: for (int i = 0; i < section.getPalette().size(); i++) {
+                                                CompoundTag paletteEntry = section.getPalette().get(i);
+                                                if (!paletteEntry.getString("Name").equals(blockId))
+                                                    continue;
+                                                if (states == null) {
+                                                    foundBlocks.add(i);
+                                                    continue;
+                                                }
+
+                                                CompoundTag props = paletteEntry.getCompoundTag("Properties");
+                                                for (String s : states) {
+                                                    String[] prop = s.split("=");
+                                                    if (!props.containsKey(prop[0]))
+                                                        continue findBlock;
+                                                    if (!props.getString(prop[0]).equals(prop[1]))
+                                                        continue findBlock;
+                                                }
+
+                                                foundBlocks.add(i);
+                                            }
+
+                                            if (foundBlocks.isEmpty())
+                                                continue;
+
+                                            for (int i = 0; i < 4095; i++) {
+                                                if (!foundBlocks.contains(section.getPaletteIndex(i)))
+                                                    continue;
+
+                                                int x = (i & 0xf) + chunk.getChunkX() * 16;
+                                                int z = (i >> 4 & 0xf) + chunk.getChunkZ() * 16;
+                                                int y = (i >> 8 & 0xf) + section.getHeight() * 16;
+
+                                                findBuilder.append(x).append(" ")
+                                                        .append(y).append(" ")
+                                                        .append(z).append("\n");
+                                            }
+                                        }
                                     }
                                 }
-                                if (save)
+                                if (save && mode == Mode.World)
                                     MCAUtil.write(mca, f);
                             }
+                        }
+                    }
+
+                    if (mode == Mode.Find) {
+                        File findFile = new File(findPath);
+                        if (!findFile.exists())
+                            findFile.createNewFile();
+
+                        try (BufferedWriter writer = new BufferedWriter(new FileWriter(findFile))) {
+                            writer.write(findBuilder.toString());
+                        } catch (IOException e) {
+                            System.out.println("Failed to write search results to file, so dumping into the console instead. You're welcome :)\n");
+                            System.out.println(findBuilder.toString());
+                            System.out.println(" ");
+                            System.out.println("oh yeah, here's the error btw:");
+                            e.printStackTrace();
                         }
                     }
                 } catch (Exception e) {
@@ -203,10 +307,15 @@ public class Elevator {
         }
 
         debugLine("");
-        if (upgradedCommands == 0)
-            debugLine("All commands are up to date!");
-        else
-            debugLine("Upgraded " + upgradedCommands + " commands.");
+
+        if (mode == Mode.Find) {
+            debugLine("Saved results to \"" + findPath + "\"");
+        } else {
+            if (upgradedCommands == 0)
+                debugLine("All commands are up to date!");
+            else
+                debugLine("Upgraded " + upgradedCommands + " commands.");
+        }
 
         if (debug) {
             File debugFile = new File("debug.txt");
@@ -298,7 +407,7 @@ public class Elevator {
     }
 
     private enum Mode {
-        World, File, Single
+        World, File, Single, Find
     }
 
     private static final Map<String, ParseSequence<? extends Command>> commands = new HashMap<>();

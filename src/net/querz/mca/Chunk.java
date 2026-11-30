@@ -33,6 +33,7 @@ public class Chunk implements Iterable<Section> {
 	private int dataVersion;
 	private long lastUpdate;
 	private long inhabitedTime;
+	private int chunkX, chunkZ;
 	private int[] biomes;
 	private CompoundTag heightMaps;
 	private CompoundTag carvingMasks;
@@ -82,6 +83,10 @@ public class Chunk implements Iterable<Section> {
 
 		inhabitedTime = level.getLong("InhabitedTime");
 		lastUpdate = level.getLong("LastUpdate");
+
+		chunkX = data.getInt("xPos");
+		chunkZ = data.getInt("zPos");
+
 		/*Üif (!newFormat && (loadFlags & BIOMES) != 0) {
 			biomes = level.getIntArray("Biomes");
 		}
@@ -118,20 +123,28 @@ public class Chunk implements Iterable<Section> {
 		status = level.getString("Status");
 		if ((loadFlags & STRUCTURES) != 0) {
 			structures = level.getCompoundTag(newFormat ? "structures" : "Structures");
-		}
+		}*/
 		if ((loadFlags & (BLOCK_LIGHTS|BLOCK_STATES|SKY_LIGHT)) != 0 && level.containsKey(newFormat ? "sections" : "Sections")) {
 			for (CompoundTag section : level.getListTag(newFormat ? "sections" : "Sections").asCompoundTagList()) {
 				int sectionIndex = section.getNumber("Y").byteValue();
 				Section newSection = new Section(section, dataVersion, loadFlags);
 				sections.put(sectionIndex, newSection);
 			}
-		}*/
+		}
 
 		// If we haven't requested the full set of data we can drop the underlying raw data to let the GC handle it.
 		if (loadFlags != ALL_DATA) {
 			data = null;
 			partial = true;
 		}
+	}
+
+	public int getChunkX() {
+		return chunkX;
+	}
+
+	public int getChunkZ() {
+		return chunkZ;
 	}
 
 	/**
