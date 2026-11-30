@@ -1,10 +1,9 @@
 package net.querz.mca;
 
 import static net.querz.mca.LoadFlags.*;
-import net.querz.nbt.tag.ByteArrayTag;
-import net.querz.nbt.tag.CompoundTag;
-import net.querz.nbt.tag.ListTag;
-import net.querz.nbt.tag.LongArrayTag;
+
+import net.querz.nbt.tag.*;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -38,7 +37,17 @@ public class Section implements Comparable<Section> {
 		if (rawPalette == null) {
 			return;
 		}
-		palette = rawPalette.asCompoundTagList();
+
+		if (rawPalette.getTypeClass().equals(StringTag.class)) {
+			palette = new ListTag<>(CompoundTag.class);
+			rawPalette.asStringTagList().forEach(stag -> {
+				CompoundTag ctag = new CompoundTag();
+				ctag.putString("id", stag.getValue());
+				palette.add(ctag);
+			});
+		} else
+			palette = rawPalette.asCompoundTagList();
+
 		for (int i = 0; i < palette.size(); i++) {
 			CompoundTag data = palette.get(i);
 			putValueIndexedPalette(data, i);
